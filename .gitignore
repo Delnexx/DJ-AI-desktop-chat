@@ -1,0 +1,44 @@
+# Secrets and local credentials — never commit these
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+secrets/
+credentials/
+cookies*
+auth*.json
+*token*.json
+*.har
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+out/
+
+# Logs, caches and editor files
+*.log
+*.tmp
+*.bak
+*.swp
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local dev / reverse-engineering artifacts (not part of the extension)
+*.apk
+*.xapk
+*.apkm
+*.dex
+*.spa
+jadx/
+jre/
+spotify-apk/
+spotify-src*/
+tmp/
+temp/
