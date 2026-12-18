@@ -10,6 +10,9 @@ An unofficial Spicetify extension that adds a phone-style **text chat with Spoti
 
 - **Chat panel inside Spotify** — open it from the **DJ Desktop Chat** button in the top bar, the native blue DJ button in the playbar, or the DJ entry in Your Library / Home.
 - **Native DJ requests** — requests are sent through the player's own `prompt` signal (`PlayerAPI.sendSignal("prompt", Base64(PromptSignalPayload))`), the same path the current mobile app uses. DJ answers with its own commentary, a request segment (`DI-Segment-1`), and a matching track selection.
+- **Named songs are played exactly** — when a request names one or more specific song titles (even several artists/tracks in one message, with loose spellings or extra wording), each title is resolved against the Spotify catalog and started directly in the requested order. Artist, era, mood, deep-cut, count and starting-track requests still go to DJ.
+- **Album requests play the whole album** — asking for an album by title, with or without an artist ("play album … by …"), resolves the album in the Spotify catalog and starts it as an album context, so tracks play in their original album order.
+- **Repeated requests stay fresh** — equivalent phrasings are rotated between requests (for example, different ways to ask for an artist's older tracks or an artist mix), so DJ does not answer the same prompt with the same opening track every time.
 - **Any language → English** — the request is translated automatically (Google Translate, MyMemory fallback). The chat shows the original message and the exact English prompt that was sent to DJ.
 - **Artist and track names survive translation** — machine translation often garbles proper names. The extension resolves artist/track mentions against Spotify's catalog in the original language (with phonetic matching and library fallback) and rebuilds the prompt with canonical names while keeping modifiers such as "old tracks", "not the most popular ones" or a track count.
 - **Works from any playback state** — if DJ isn't on air yet (regular track playing or paused), the extension starts the DJ playlist, waits for the `prompt` signal, and sends the request.
@@ -81,6 +84,8 @@ Keyboard shortcuts in the input: `Enter` to send, `Shift+Enter` for a new line, 
 4. **Response.** The extension waits until a new track appears with the `prompt` signal available again and a changed narration/track, then decodes the DJ commentary from `metadata.auxiliary_media` (Base64 → SSML `<speak>…</speak>` → plain text).
 5. **Suggestions.** `GetSuggestedPrompts` (same DJ interaction service) returns personalized prompts; they are translated for display and cached locally.
 6. **Legacy fallback.** If the player does not expose the `prompt` signal (older clients), the English prompt is posted to `DJInteractionManagerService/ResolveInteractiveContext` instead. In that mode DJ may ignore the prompt and play a generic mix.
+7. **Exact track lists.** When a request names specific songs, the extension splits the message by punctuation and conjunctions, finds artist mentions (with library fallback for loose spellings) and resolves each song title against Spotify search, using the mentioned artists as context. Unless the request is an "N tracks starting with X" DJ intent, the resolved tracks are started directly: the queue is cleared, the first track starts playing, and the rest are added to "Play next" in order.
+8. **Albums.** Requests containing an album keyword are resolved through Spotify's GraphQL search suggestions (`searchSuggestions`), comparing album titles phonetically and using the mentioned artist as context. The best match is started as `spotify:album:…` context through `PlayerAPI.play`, so the album plays in its own order.
 
 ## Privacy
 
@@ -105,7 +110,8 @@ Keyboard shortcuts in the input: `Enter` to send, `Shift+Enter` for a new line, 
 
 ## Limitations
 
-- DJ is a personalized recommendation session, not an exact-track jukebox. It now honors artist, era ("old"), "not the most popular", track count and a starting track, but the exact tracks are still chosen by DJ.
+- DJ is a personalized recommendation session, not an exact-track jukebox. It honors artist, era ("old"), "not the most popular", track count and a starting track, but the exact tracks are still chosen by DJ.
+- Multi-track named requests are queued directly from the catalog, so that one reply has a track list instead of DJ narration; DJ remains the engine for artist, era, mood and count requests.
 - AI DJ and DJ requests are Premium features and are not available in every market.
 - Uses internal Spotify player signals, GraphQL catalog operations and a legacy DJ interaction endpoint; these can change after Spotify updates and may require an extension update.
 - Only tested on Windows with Spotify `1.3.14.3042` and Spicetify `2.46.7`.

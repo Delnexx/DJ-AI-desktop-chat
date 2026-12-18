@@ -96,8 +96,11 @@
                 "Запрос переводится на английский через Google Translate (резерв — MyMemory) и отправляется в Spotify DJ. Имена исполнителей и названия треков уточняются по каталогу Spotify, чтобы перевод не искажал их. Локальные ИИ-модели не используются: без нагрузки на GPU и без фоновых процессов.",
             stageTranslate: "Перевожу запрос на английский…",
             stageStartDj: "Включаю эфир DJ…",
+            stagePlay: "Включаю выбранные треки…",
             stageSend: "DJ думает…",
             stageApply: "DJ меняет подборку…",
+            directIntro: "Включаю по запросу:",
+            albumLabel: "Альбом",
             nowPlaying: "Сейчас играет",
             translatedAs: "Переведено на английский",
             appliedGeneric: "Готово — DJ обновил подборку под твой запрос.",
@@ -115,6 +118,7 @@
             errInterrupted: "Запрос был прерван (Spotify перезапускался). Отправь его ещё раз.",
             errStartDj: "Не удалось включить эфир DJ. Попробуй нажать Play на плейлисте DJ.",
             errSignal: "DJ не принял команду. Попробуй включить эфир DJ и повторить запрос.",
+            errPlay: "Не удалось включить выбранные треки. Попробуй ещё раз.",
             busy: "DJ уже обрабатывает запрос…",
             suggestionsEmpty: "Подсказки появятся через мгновение…",
             suggestionsLabel: "Персональные подсказки DJ",
@@ -145,8 +149,11 @@
                 "Your request is translated to English via Google Translate (MyMemory fallback) and sent to Spotify DJ. Artist and track names are verified against the Spotify catalog so translation doesn't garble them. No local AI models, no GPU load and no background processes.",
             stageTranslate: "Translating to English…",
             stageStartDj: "Starting the DJ session…",
+            stagePlay: "Starting the requested tracks…",
             stageSend: "DJ is thinking…",
             stageApply: "DJ is changing the mix…",
+            directIntro: "Playing your request:",
+            albumLabel: "Album",
             nowPlaying: "Now playing",
             translatedAs: "Translated to English",
             appliedGeneric: "Done — DJ refreshed the mix for your request.",
@@ -164,6 +171,7 @@
             errInterrupted: "The request was interrupted (Spotify restarted). Send it again.",
             errStartDj: "Couldn't start the DJ session. Try pressing Play on the DJ playlist.",
             errSignal: "DJ didn't accept the command. Try starting the DJ session and send it again.",
+            errPlay: "Couldn't start the requested tracks. Please try again.",
             busy: "DJ is already working on a request…",
             suggestionsEmpty: "Suggestions will appear in a moment…",
             suggestionsLabel: "DJ's personalized suggestions",
@@ -184,6 +192,7 @@
         "errInterrupted",
         "errStartDj",
         "errSignal",
+        "errPlay",
     ]);
 
     const FALLBACK_SUGGESTIONS = [
@@ -386,9 +395,16 @@
     // -------------------------------------------------------------------------
 
     async function translateText(text, target) {
-        const q = String(text || "").trim();
+        let q = String(text || "").trim();
         const tl = target === "ru" ? "ru" : "en";
         if (!q) return { text: "", src: "auto", provider: "none" };
+        // Colloquial "something" spellings confuse machine translation, so
+        // normalize them to a standard pronoun before sending the request.
+        if (tl === "en" && /[а-яё]/i.test(q)) {
+            q = q
+                .replace(/(^|[^\p{L}])(?:че|чё|чо|что)\s+(?:нить|нибудь)(?![\p{L}])/giu, "$1что-нибудь")
+                .replace(/(^|[^\p{L}])(какие|какой|какая|какое|какую|каких)\s+(?:нить|нибудь)(?![\p{L}])/giu, "$1$2-нибудь");
+        }
 
         // Primary: Google Translate's public web endpoint (free, no key).
         try {
@@ -459,6 +475,12 @@
             sha256Hash: "b02683192a98dde7966b5e6655a79eeb62713eab703eda9902c932818dd52751",
             value: null,
         },
+        searchSuggestions: {
+            name: "searchSuggestions",
+            operation: "query",
+            sha256Hash: "384b40abf8539c17d0627bc004f87b92b98bead65ff7173f68895633c66b1c06",
+            value: null,
+        },
     };
 
     const CYR_TO_LAT = {
@@ -515,6 +537,13 @@
         return max ? 1 - levenshtein(a, b) / max : 0;
     }
 
+    function commonPrefixLength(a, b) {
+        let i = 0;
+        const max = Math.min(a.length, b.length);
+        while (i < max && a[i] === b[i]) i++;
+        return i;
+    }
+
     function nameScore(query, candidate) {
         const qn = normName(query);
         const cn = normName(candidate);
@@ -528,6 +557,13 @@
         const longer = qn.length <= cn.length ? cn : qn;
         if (shorter.length >= 4 && longer.indexOf(shorter) === 0 && shorter.length / longer.length >= 0.7) {
             score = Math.max(score, 0.82);
+        }
+        // Colloquial short forms of a name share a long prefix with the full
+        // name even when the endings differ, so reward strong prefix overlap.
+        const cp = commonPrefixLength(qn, cn);
+        if (shorter.length >= 5 && cp >= 4 && cp < shorter.length && cp >= shorter.length * 0.7) {
+            const depth = Math.min(1, cp / 8);
+            score = Math.max(score, 0.72 + 0.12 * (cp / shorter.length) * depth);
         }
         return score;
     }
@@ -555,6 +591,15 @@
         "vintage", "deep", "gems", "obscure", "underrated", "kakie", "kakuyu", "kakoy", "kakih", "nit",
         "nibud", "samye", "samyh", "samyy", "samaya", "samoe", "ochen", "prosto", "voobshche", "bolee",
         "menee", "chto", "horoshie", "horoshih", "klassnye", "krutye", "greatest", "horoshee",
+        "novuyu", "staruyu", "novogo", "novoy", "starogo", "staroy",
+        "dinamichn", "energichn", "drajvov", "drayvov", "kaifov", "kayfov", "ritmichn",
+        "zhizneradostn", "zador", "moshchn", "legk", "medlenn", "bystr", "pozitivn", "zhestk",
+        "melodichn", "atmosfern", "tantseval", "tants", "danceabl", "dynamic", "lively", "groovy",
+        "random", "select", "choose", "pick", "shuffle", "surprise", "different", "school",
+        "lyubuyu", "lyuboy", "lyubaya", "lyuboe", "lyubye", "lyubogo", "lyubomu",
+        "roka", "roku", "rokom", "roke", "roki", "rokov", "repa", "repu", "repom", "repe",
+        "popa", "popu", "popom", "pope", "posledn", "svezh", "nedavn", "perv",
+        "albom", "plastink",
     ];
 
     function isGenericWord(word) {
@@ -877,7 +922,9 @@
         (
             "включи включить включ поставь поставить постав запусти запустить сыграй сыграть играй вруби врубить дай дайте давай давайте " +
             "хочу хотим послушать послушай послушаем услышать заряди найди найти мне нам пожалуйста " +
-            "какие какую какой каких какие-то какой-то какие-нибудь что-нибудь что-то чего нить нибудь что сейчас немного пару несколько штук " +
+            "какие какую какой каких какие-то какой-то какие-нибудь что-нибудь что-то чего нить нибудь нито либо че чо чет хоть что сейчас немного пару несколько штук " +
+            "типу типа наподобие starting beginning first then also " +
+            "пусть будет первым первый первая первое сначала сперва начни начиная начнем начнём " +
             "трек трека треков треки треками песню песня песни песен песней композицию композиции композиций подборку подборка сборник плейлист " +
             "исполнителя исполнитель исполнителей артиста артист артистов группы группа группу " +
             "и а но не с со в во на из от до по для под чтобы также потом затем подряд ещё еще только лишь все всё его ее её их " +
@@ -932,6 +979,25 @@
         const l = normalizeTokenWord(tok.lower);
         if (l === "the" || l === "a" || l === "an") return false;
         return isMentionFiller(tok);
+    }
+
+    // Pronouns and question words often sit next to an artist name in natural
+    // phrases but are never part of the artist's name, so they cannot be
+    // included in an artist mention span.
+    const MENTION_EDGE_NOISE = new Set([
+        "я", "ты", "он", "она", "оно", "мы", "вы", "они", "меня", "тебя", "нас", "вас",
+        "мне", "тебе", "ему", "ей", "нам", "вам", "им", "это", "этот", "эта", "эти",
+        "тот", "та", "те", "такой", "такая", "такое", "такие", "какой", "какая", "какое",
+        "какие", "какую", "каких", "какого", "который", "которая", "которое", "которые",
+        "кто", "что", "чем", "чего", "где", "когда", "как", "так", "там", "тут", "вот",
+        "ну", "же", "ли", "бы", "уже", "еще", "ещё", "даже", "ведь", "или", "либо", "то",
+        "че", "чо", "чет", "нить", "нибудь",
+    ]);
+
+    function isArtistMentionEdgeNoise(tok) {
+        if (!tok) return true;
+        const l = normalizeTokenWord(tok.lower !== undefined ? tok.lower : tok.word);
+        return MENTION_EDGE_NOISE.has(l) || isMentionBoundaryFiller(tok);
     }
 
     function isLeftoverFiller(tok) {
@@ -1044,6 +1110,21 @@
     async function analyzeRequestEntities(raw) {
         const parsed = parseMusicRequest(raw);
         const libNames = await getLibraryNames();
+        if (isAlbumRequest(raw)) {
+            const requestedAlbum = await extractRequestedAlbum(raw, libNames).catch(() => null);
+            return {
+                parsed,
+                explicitArtists: [],
+                explicitTracks: [],
+                firstTrack: null,
+                requestedTracks: [],
+                requestedAlbum,
+                albumRequest: true,
+                hasEntities: false,
+                hasModifiers: false,
+                modifierText: "",
+            };
+        }
         const allTokens = tokenizeMentions(parsed.mainText).map((t, idx) => ({ ...t, gi: idx }));
 
         const segments = [];
@@ -1112,15 +1193,586 @@
         while (modWords.length && BOUNDARY_TRIM_WORDS.has(normalizeTokenWord(modWords[0]))) modWords.shift();
         while (modWords.length && BOUNDARY_TRIM_WORDS.has(normalizeTokenWord(modWords[modWords.length - 1]))) modWords.pop();
 
+        const requestedTracks = await extractRequestedTracks(raw, libNames).catch(() => []);
+
         return {
             parsed,
             explicitArtists,
             explicitTracks,
             firstTrack,
+            requestedTracks,
+            requestedAlbum: null,
+            albumRequest: false,
             hasEntities: explicitArtists.length > 0 || explicitTracks.length > 0 || !!firstTrack,
             hasModifiers: leftover.length > 0,
             modifierText: modWords.join(" ").trim(),
         };
+    }
+
+    // -------------------------------------------------------------------------
+    // Exact track list extraction (for requests that name specific songs)
+    // -------------------------------------------------------------------------
+    // DJ handles artists, eras, moods and "N tracks starting with X" well, but it
+    // cannot reliably play an explicit list of several named tracks. For requests
+    // that name concrete song titles we resolve each title against the catalog
+    // (using artist mentions in the request as context) and start those tracks
+    // directly; everything else keeps going to DJ through the prompt signal.
+
+    function trackMatchesArtist(track, artist) {
+        if (!track || !artist) return false;
+        return !!(track.artists || []).some((a) => catalogArtistMatches(artist.name, a.name));
+    }
+
+    function splitRawIntoExtractSegments(raw) {
+        const src = String(raw || "");
+        const tokens = tokenizeMentions(src);
+        const segments = [];
+        let cur = [];
+        let prevEnd = null;
+        for (const tok of tokens) {
+            const gap = prevEnd === null ? "" : src.slice(prevEnd, tok.start);
+            const boundary = /[,;:—–]/.test(gap) || /(^|\s)-(?=\s|$)/.test(gap) || /\n/.test(gap);
+            const connector = MENTION_SPLIT_CONNECTORS.has(tok.lower) || tok.lower === "then" || tok.lower === "also";
+            if (boundary || connector) {
+                if (cur.length) {
+                    segments.push(cur);
+                    cur = [];
+                }
+                prevEnd = tok.end;
+                if (connector) continue;
+            }
+            cur.push(tok);
+            prevEnd = tok.end;
+        }
+        if (cur.length) segments.push(cur);
+        return segments;
+    }
+
+    async function tryWholePhraseTrack(raw, libNames) {
+        const cleaned = stripCommandsForTrack(raw);
+        if (!cleaned || cleaned.length < 3 || isGenericPhrase(cleaned)) return null;
+        const [artistMatch, trackMatch] = await Promise.all([
+            resolveArtistMatch(cleaned, libNames).catch(() => null),
+            resolveTrackMatch(cleaned, 0.88).catch(() => null),
+        ]);
+        if (!trackMatch) return null;
+        if (artistMatch && artistMatch.score >= trackMatch.score - 0.05) {
+            const hasTracks = await artistHasCatalogTracks(artistMatch.artist).catch(() => true);
+            if (hasTracks) return null;
+        }
+        return trackMatch.track;
+    }
+
+    async function findLibraryArtistMentions(tokens, libNames) {
+        if (!libNames || !libNames.length) return [];
+        const n = tokens.length;
+        const cands = [];
+        for (let len = 1; len <= Math.min(3, n); len++) {
+            for (let i = 0; i + len <= n; i++) {
+                const slice = tokens.slice(i, i + len);
+                if (isArtistMentionEdgeNoise(slice[0]) || isArtistMentionEdgeNoise(slice[len - 1])) continue;
+                if (!slice.some((t) => !isIgnorableForMention(t))) continue;
+                const phrase = slice.map((t) => t.word).join(" ");
+                if (phrase.replace(/[^\p{L}\p{N}]/gu, "").length < 3) continue;
+                const ranked = [];
+                for (const name of libNames) {
+                    const sc = nameScore(phrase, name);
+                    if (sc >= 0.82) ranked.push({ name, score: sc });
+                }
+                if (!ranked.length) continue;
+                ranked.sort((a, b) => b.score - a.score);
+                const names = [];
+                const seenNames = new Set();
+                for (const r of ranked) {
+                    const key = r.name.toLowerCase();
+                    if (seenNames.has(key)) continue;
+                    seenNames.add(key);
+                    names.push(r);
+                    if (names.length >= 4) break;
+                }
+                cands.push({ start: i, end: i + len - 1, len, phrase, libNames: names, score: names[0].score });
+            }
+        }
+        cands.sort((a, b) => b.score + b.len * 0.02 - (a.score + a.len * 0.02));
+        const used = new Set();
+        const mentions = [];
+        for (const c of cands) {
+            let overlap = false;
+            for (let k = c.start; k <= c.end; k++) {
+                if (used.has(k)) {
+                    overlap = true;
+                    break;
+                }
+            }
+            if (overlap) continue;
+            let artist = null;
+            for (const ln of c.libNames) {
+                try {
+                    const artists = await searchArtistsApi(ln.name, 5);
+                    const best = bestArtistMatch(ln.name, artists);
+                    if (best && best.score >= 0.72) {
+                        artist = best.artist;
+                        break;
+                    }
+                } catch (e) {
+                    artist = null;
+                }
+            }
+            if (!artist) continue;
+            for (let k = c.start; k <= c.end; k++) used.add(k);
+            mentions.push({
+                start: c.start,
+                end: c.end,
+                len: c.len,
+                phrase: c.phrase,
+                artist,
+                score: c.score,
+                fromLibrary: true,
+            });
+            if (mentions.length >= 2) break;
+        }
+        return mentions;
+    }
+
+    async function findApiArtistCandidates(tokens) {
+        const n = tokens.length;
+        const singleCands = [];
+        const multiCands = [];
+        const seen = new Set();
+        const addCand = (list, start, len, phrase) => {
+            const key = phrase.toLowerCase();
+            if (seen.has(key)) return;
+            seen.add(key);
+            list.push({ start, end: start + len - 1, len, phrase });
+        };
+        for (let i = 0; i < n; i++) {
+            const tok = tokens[i];
+            if (isArtistMentionEdgeNoise(tok) || isIgnorableForMention(tok)) continue;
+            if (tok.word.length < 3) continue;
+            addCand(singleCands, i, 1, tok.word);
+        }
+        for (let len = 2; len <= Math.min(4, n); len++) {
+            for (let i = 0; i + len <= n; i++) {
+                const slice = tokens.slice(i, i + len);
+                if (isArtistMentionEdgeNoise(slice[0]) || isArtistMentionEdgeNoise(slice[len - 1])) continue;
+                if (!slice.some((t) => !isIgnorableForMention(t))) continue;
+                addCand(multiCands, i, len, slice.map((t) => t.word).join(" "));
+            }
+        }
+        multiCands.sort((a, b) => b.len - a.len || a.start - b.start);
+        const limited = singleCands.slice(0, 7).concat(multiCands.slice(0, 6));
+        const hits = [];
+        await Promise.all(
+            limited.map(async (c) => {
+                let artists = [];
+                try {
+                    artists = await searchArtistsApi(c.phrase, 5);
+                } catch (e) {
+                    return;
+                }
+                const best = bestArtistMatch(c.phrase, artists);
+                const minScore = c.len === 1 ? 0.74 : 0.8;
+                if (!best || best.score < minScore) return;
+                hits.push({ ...c, artist: best.artist, score: best.score, fromLibrary: false });
+            })
+        );
+        return hits;
+    }
+
+    async function resolveTrackSpan(phrase, contextArtist) {
+        const p = String(phrase || "").trim();
+        if (!p || p.length < 2 || isGenericPhrase(p)) return null;
+        let list = [];
+        try {
+            list = await searchTracksApi(p, 6);
+        } catch (e) {
+            return null;
+        }
+        let best = null;
+        list.forEach((tr, idx) => {
+            const titleScore = Math.max(nameScore(p, tr.name), nameScore(p, simplifyTitle(tr.name)));
+            if (titleScore < 0.74) return;
+            const ctxMatched = !!(contextArtist && trackMatchesArtist(tr, contextArtist));
+            const rank = titleScore + (ctxMatched ? 0.06 : 0) + (list.length - idx) * 0.001;
+            if (!best || rank > best.rank) best = { track: tr, titleScore, ctxMatched, rank };
+        });
+        return best;
+    }
+
+    async function extractTracksFromSegment(segTokens, libNames, priorContextArtists) {
+        const base = stripLeadingCommandTokens(segTokens);
+        if (!base.length) return { tracks: [], artists: [], contextArtists: priorContextArtists };
+        const n = base.length;
+
+        const libraryMentions = await findLibraryArtistMentions(base, libNames);
+        const libCovered = new Set();
+        for (const m of libraryMentions) {
+            for (let k = m.start; k <= m.end; k++) libCovered.add(k);
+        }
+        const apiArtistHits = libraryMentions.length ? [] : await findApiArtistCandidates(base);
+        const artistCandidates = libraryMentions
+            .concat(apiArtistHits)
+            .map((m) => ({
+                type: "artist",
+                start: m.start,
+                end: m.end,
+                len: m.len,
+                phrase: m.phrase,
+                artist: m.artist,
+                fromLibrary: !!m.fromLibrary,
+                score: m.score + m.len * 0.02 + (m.fromLibrary ? 0.03 : 0),
+            }));
+
+        const chooseContextArtist = (spanStart, spanEnd) => {
+            const outside = artistCandidates.filter((c) => c.end < spanStart || c.start > spanEnd);
+            const lib = outside.filter((c) => c.fromLibrary).sort((a, b) => b.score - a.score)[0];
+            if (lib) return lib.artist;
+            const strongMulti = outside.filter((c) => c.len >= 2 && c.score >= 0.9).sort((a, b) => b.score - a.score)[0];
+            if (strongMulti) return strongMulti.artist;
+            if (priorContextArtists && priorContextArtists.length) return priorContextArtists[0];
+            const top = outside.slice().sort((a, b) => b.score - a.score)[0];
+            return top ? top.artist : null;
+        };
+
+        const rawTrackCands = [];
+        const seenPhrases = new Set();
+        for (let len = 1; len <= Math.min(6, n); len++) {
+            for (let i = 0; i + len <= n; i++) {
+                const end = i + len - 1;
+                let containsLib = false;
+                for (let k = i; k <= end; k++) {
+                    if (libCovered.has(k)) {
+                        containsLib = true;
+                        break;
+                    }
+                }
+                if (containsLib) continue;
+                const slice = base.slice(i, i + len);
+                // Trim only leading/trailing filler words; keep articles and
+                // short connectors inside a title ("Shape of You", "The Next
+                // Episode") so the catalog search gets the actual song title.
+                let ts = 0;
+                let te = len - 1;
+                while (ts <= te && isMentionBoundaryFiller(slice[ts])) ts++;
+                while (te >= ts && isMentionBoundaryFiller(slice[te])) te--;
+                if (ts > te) continue;
+                const kept = slice.slice(ts, te + 1);
+                if (!kept.some((t) => !isIgnorableForMention(t))) continue;
+                const contentIdx = [];
+                kept.forEach((t, off) => {
+                    if (!isMentionFiller(t)) contentIdx.push(i + ts + off);
+                });
+                const phrase = kept.map((t) => t.word).join(" ").trim();
+                if (!phrase || phrase.replace(/[^\p{L}\p{N}]/gu, "").length < 2 || isGenericPhrase(phrase)) continue;
+                if (contentIdx.length === 1) {
+                    const only = contentIdx[0];
+                    const partOfPaddedArtist = apiArtistHits.some(
+                        (h) =>
+                            h.len >= 2 &&
+                            h.start <= only &&
+                            only <= h.end &&
+                            base.slice(h.start, h.end + 1).every((t, off) => h.start + off === only || isIgnorableForMention(t))
+                    );
+                    if (partOfPaddedArtist) continue;
+                }
+                const key = phrase.toLowerCase();
+                if (seenPhrases.has(key)) continue;
+                seenPhrases.add(key);
+                rawTrackCands.push({
+                    start: i,
+                    end,
+                    len,
+                    phrase,
+                    nonGeneric: slice.filter((t) => !isIgnorableForMention(t)).length,
+                });
+            }
+        }
+        rawTrackCands.sort((a, b) => b.nonGeneric - a.nonGeneric || b.len - a.len || a.start - b.start);
+        const trackCandidates = [];
+        await Promise.all(
+            rawTrackCands.slice(0, 10).map(async (c) => {
+                const ctxArtist = chooseContextArtist(c.start, c.end);
+                const hit = await resolveTrackSpan(c.phrase, ctxArtist);
+                if (!hit) return;
+                const score = hit.titleScore + c.len * 0.02 + (hit.ctxMatched ? 0.05 : ctxArtist ? -0.02 : 0);
+                trackCandidates.push({
+                    type: "track",
+                    start: c.start,
+                    end: c.end,
+                    len: c.len,
+                    phrase: c.phrase,
+                    track: hit.track,
+                    titleScore: hit.titleScore,
+                    ctxMatched: hit.ctxMatched,
+                    score,
+                });
+            })
+        );
+
+        const all = artistCandidates.concat(trackCandidates);
+        all.sort((a, b) => b.score - a.score || a.start - b.start);
+        const used = new Set();
+        const selected = [];
+        for (const cand of all) {
+            if (selected.length >= 6) break;
+            let overlap = false;
+            for (let k = cand.start; k <= cand.end; k++) {
+                if (used.has(k)) {
+                    overlap = true;
+                    break;
+                }
+            }
+            if (overlap) continue;
+            if (cand.type === "artist" && !cand.fromLibrary) {
+                const competing = trackCandidates.find(
+                    (t) => !(t.end < cand.start || t.start > cand.end) && Math.abs(t.score - cand.score) <= 0.06
+                );
+                if (competing) {
+                    const hasTracks = await artistHasCatalogTracks(cand.artist);
+                    if (!hasTracks) continue;
+                }
+            }
+            if (cand.type === "track" && cand.titleScore < 0.95 && !cand.ctxMatched) {
+                // A fuzzy title match overlapping a plausible artist name is
+                // usually the artist being asked for (a loose short form of the
+                // name accidentally resembles some other song title).
+                const rivals = artistCandidates
+                    .filter((a) => !(a.end < cand.start || a.start > cand.end) && a.score >= cand.score - 0.12)
+                    .sort((a, b) => b.score - a.score);
+                let preferArtist = false;
+                for (const a of rivals) {
+                    if (await artistHasCatalogTracks(a.artist)) {
+                        preferArtist = true;
+                        break;
+                    }
+                }
+                if (preferArtist) continue;
+            }
+            if (cand.type === "track" && !cand.ctxMatched) {
+                // A single word that is only part of a longer artist name is not
+                // a song title ("first last name" split into word matches).
+                const covering = artistCandidates
+                    .filter((a) => a.len > cand.len && a.start <= cand.start && a.end >= cand.end)
+                    .sort((a, b) => b.len - a.len);
+                let insideArtist = false;
+                for (const a of covering) {
+                    if (await artistHasCatalogTracks(a.artist)) {
+                        insideArtist = true;
+                        break;
+                    }
+                }
+                if (insideArtist) continue;
+            }
+            for (let k = cand.start; k <= cand.end; k++) used.add(k);
+            selected.push(cand);
+        }
+
+        const selectedArtists = selected.filter((c) => c.type === "artist").sort((a, b) => a.start - b.start);
+        const selectedTracks = selected.filter((c) => c.type === "track").sort((a, b) => a.start - b.start);
+        const nextContext = selectedArtists.length ? selectedArtists.map((c) => c.artist) : priorContextArtists;
+        return {
+            tracks: selectedTracks.map((c) => c.track),
+            artists: selectedArtists.map((c) => c.artist),
+            contextArtists: nextContext,
+        };
+    }
+
+    async function extractRequestedTracks(raw, libNames) {
+        const whole = await tryWholePhraseTrack(raw, libNames).catch(() => null);
+        if (whole) return [whole];
+
+        const segments = splitRawIntoExtractSegments(raw);
+        const tracks = [];
+        let contextArtists = [];
+        for (const seg of segments) {
+            const res = await extractTracksFromSegment(seg, libNames, contextArtists).catch(() => null);
+            if (!res) continue;
+            contextArtists = res.contextArtists || contextArtists;
+            for (const tr of res.tracks || []) {
+                if (tr && tr.uri && !tracks.some((x) => x.uri === tr.uri)) tracks.push(tr);
+            }
+            if (tracks.length >= 20) break;
+        }
+        return tracks;
+    }
+
+    // -------------------------------------------------------------------------
+    // Album request extraction (play a whole album)
+    // -------------------------------------------------------------------------
+    // DJ is not an album player, so requests like "play album X by Y" are
+    // resolved against Spotify search suggestions and started as an album
+    // context, which keeps the album's own track order.
+
+    function isAlbumRequest(raw) {
+        const text = String(raw || "").toLowerCase().replace(/ё/g, "е");
+        return /(^|[^\p{L}])(?:альбом\p{L}*|пластинк\p{L}*|album(?:'s|s)?)(?=$|[^\p{L}])/iu.test(text);
+    }
+
+    function isAlbumKeywordToken(tok) {
+        if (!tok) return false;
+        const l = normalizeTokenWord(tok.lower !== undefined ? tok.lower : tok.word);
+        const tr = transliterate(l);
+        return /^альбом/.test(l) || /^albom/.test(tr) || /^album/.test(l) || /^пластинк/.test(l) || /^plastink/.test(tr);
+    }
+
+    async function searchAlbumCandidates(term, limit) {
+        const q = String(term || "").trim();
+        if (!q) return [];
+        const lim = limit || 20;
+        let r;
+        try {
+            r = await catalogSearch("searchSuggestions", { query: q, limit: lim });
+        } catch (e) {
+            return [];
+        }
+        const items =
+            (r && r.data && r.data.searchV2 && r.data.searchV2.topResultsV2 && r.data.searchV2.topResultsV2.itemsV2) || [];
+        const out = [];
+        const seen = new Set();
+        items.forEach((entry) => {
+            const it = (entry && entry.item) || {};
+            const d = it.data || {};
+            const type = String(it.__typename || d.__typename || "");
+            if (type.indexOf("Album") === -1 && d.__typename !== "Album") return;
+            const uri = String(d.uri || "");
+            const name = String(d.name || "").trim();
+            if (!name || uri.indexOf("spotify:album:") !== 0 || seen.has(uri)) return;
+            seen.add(uri);
+            const artists = ((d.artists && d.artists.items) || [])
+                .map((a) => {
+                    const ad = (a && a.data) || a || {};
+                    const profile = ad.profile || {};
+                    return { name: String(profile.name || ad.name || "").trim(), uri: String(ad.uri || "") };
+                })
+                .filter((a) => a.name);
+            out.push({ uri, name, artists, artistNames: artists.map((a) => a.name) });
+        });
+        return out;
+    }
+
+    function albumMatchesArtist(album, artist) {
+        if (!album || !artist) return false;
+        return (album.artists || []).some((a) => catalogArtistMatches(artist.name, a.name));
+    }
+
+    function stripLeadingArticleText(value) {
+        return String(value || "")
+            .replace(/^(?:the|a|an)\s+/i, "")
+            .trim();
+    }
+
+    function albumTitleScore(query, albumName) {
+        const q = String(query || "").trim();
+        const n = String(albumName || "").trim();
+        if (!q || !n) return 0;
+        const qs = stripLeadingArticleText(q);
+        const ns = stripLeadingArticleText(n);
+        const simplified = simplifyTitle(n);
+        return Math.max(
+            nameScore(q, n),
+            nameScore(qs, ns),
+            nameScore(q, simplified),
+            nameScore(qs, stripLeadingArticleText(simplified))
+        );
+    }
+
+    function trimPhraseTokens(tokens) {
+        const out = tokens.slice();
+        while (out.length && isArtistMentionEdgeNoise(out[0])) out.shift();
+        while (out.length && isArtistMentionEdgeNoise(out[out.length - 1])) out.pop();
+        return out;
+    }
+
+    const ALBUM_EDITION_RE = /[\(\[]|\b(?:remix|remixes|deluxe|expanded|bonus|live|acoustic|instrumental|sped\s*up|slowed|nightcore|version|edition)\b/iu;
+
+    async function extractRequestedAlbum(raw, libNames) {
+        const src = String(raw || "");
+        if (!isAlbumRequest(src)) return null;
+        const tokens = stripLeadingCommandTokens(tokenizeMentions(src)).filter((t) => !isAlbumKeywordToken(t));
+        if (!tokens.length) return null;
+
+        const interpretations = [];
+        const seenInterp = new Set();
+        const addInterp = (artist, titleTokens) => {
+            const trimmed = trimPhraseTokens(titleTokens);
+            if (!trimmed.length) return;
+            const titleText = trimmed.map((t) => t.word).join(" ").trim();
+            if (titleText.replace(/[^\p{L}\p{N}]/gu, "").length < 2 || isGenericPhrase(titleText)) return;
+            const key = (artist ? artist.name : "") + "|" + titleText.toLowerCase();
+            if (seenInterp.has(key)) return;
+            seenInterp.add(key);
+            interpretations.push({ artist: artist || null, titleText });
+        };
+
+        // Interpretation 1: the whole phrase is the album title.
+        addInterp(null, tokens);
+
+        // Interpretations 2+: a known library artist plus the remaining title.
+        const libMentions = await findLibraryArtistMentions(tokens, libNames).catch(() => []);
+        libMentions.slice(0, 2).forEach((m) => {
+            const covered = new Set();
+            for (let k = m.start; k <= m.end; k++) covered.add(k);
+            addInterp(m.artist, tokens.filter((t, idx) => !covered.has(idx)));
+        });
+
+        // Without a library artist, try catalog artist mentions too.
+        if (!libMentions.length) {
+            const apiHits = await findApiArtistCandidates(tokens).catch(() => []);
+            apiHits
+                .slice()
+                .sort((a, b) => b.score + b.len * 0.02 - (a.score + a.len * 0.02))
+                .slice(0, 2)
+                .forEach((m) => {
+                    const covered = new Set();
+                    for (let k = m.start; k <= m.end; k++) covered.add(k);
+                    addInterp(m.artist, tokens.filter((t, idx) => !covered.has(idx)));
+                });
+        }
+        if (!interpretations.length) return null;
+
+        const queryFor = (interp) => (interp.artist ? interp.artist.name + " " + interp.titleText : interp.titleText);
+        const queries = [...new Set(interpretations.map(queryFor))];
+        const resultLists = await Promise.all(queries.map((q) => searchAlbumCandidates(q, 20)));
+        const listByQuery = new Map();
+        queries.forEach((q, i) => listByQuery.set(q, resultLists[i] || []));
+
+        const bestByUri = new Map();
+        interpretations.forEach((interp) => {
+            const list = listByQuery.get(queryFor(interp)) || [];
+            const queryHasEdition = ALBUM_EDITION_RE.test(interp.titleText);
+            list.forEach((album, idx) => {
+                const titleScore = albumTitleScore(interp.titleText, album.name);
+                if (titleScore < 0.74) return;
+                const artistMatched = !!(interp.artist && albumMatchesArtist(album, interp.artist));
+                const albumIsEdition = ALBUM_EDITION_RE.test(album.name);
+                const editionPenalty = albumIsEdition && !queryHasEdition ? 0.03 : 0;
+                const editionBonus = queryHasEdition && albumIsEdition ? 0.02 : 0;
+                let rank =
+                    titleScore +
+                    (artistMatched ? 0.1 : 0) +
+                    editionBonus -
+                    editionPenalty +
+                    Math.max(0, 20 - idx) * 0.0005;
+                if (interp.artist && !artistMatched) rank -= 0.04;
+                const prev = bestByUri.get(album.uri);
+                if (!prev || rank > prev.rank) bestByUri.set(album.uri, { album, rank });
+            });
+        });
+        if (!bestByUri.size) return null;
+        let best = null;
+        bestByUri.forEach((entry) => {
+            if (!best || entry.rank > best.rank) best = entry;
+        });
+        return best ? best.album : null;
+    }
+
+    function albumArtistText(album) {
+        return ((album && album.artistNames) || []).filter(Boolean).join(", ");
+    }
+
+    function exactAlbumSummary(album) {
+        const artist = albumArtistText(album);
+        return 'Play the album "' + String((album && album.name) || "") + '"' + (artist ? " by " + artist : "") + ".";
     }
 
     function translationHasName(text, name) {
@@ -1224,6 +1876,61 @@
         );
     }
 
+    // DJ answers the same English prompt with the same starter track every time.
+    // Rotating between a few semantically equivalent phrasings keeps repeated
+    // requests fresh. The previous group is remembered so two requests in a row
+    // never send the same phrasing.
+    const promptVarietyMemory = new Map();
+
+    function pickPromptGroup(key, groups) {
+        if (!groups || groups.length <= 1) return groups && groups.length ? groups[0] : "";
+        const prev = promptVarietyMemory.get(key);
+        let choices = groups.map((_, i) => i).filter((i) => i !== prev);
+        if (!choices.length) choices = groups.map((_, i) => i);
+        const gi = choices[Math.floor(Math.random() * choices.length)];
+        promptVarietyMemory.set(key, gi);
+        const variants = groups[gi];
+        return variants[Math.floor(Math.random() * variants.length)];
+    }
+
+    function varyDjPrompt(prompt) {
+        const p = String(prompt || "").trim();
+        if (!p) return p;
+
+        const oldTracks = p.match(
+            /^(?:please\s+)?(?:play|put on|turn on|queue)\s+(?:(?:a\s+)?random\s+selection\s+of\s+|some\s+random\s+|a\s+random\s+)?(?:some\s+|a few\s+)?(?:(?:rare|older|early|old-school|classic|old)\s+)+tracks\s+by\s+([^.!?]+?)[.!?]*$/iu
+        );
+        if (oldTracks) {
+            const artist = oldTracks[1].trim();
+            if (!artist || /\b(?:but|not|except|without|instead|only|with|from)\b/i.test(artist)) return p;
+            const singleArtist = !/\band\b|,|&/i.test(artist);
+            const groups = [
+                ["play old tracks by " + artist + "."],
+                [
+                    "play rare old tracks by " + artist + ".",
+                    ...(singleArtist ? ["play old " + artist + " tracks, not the most popular ones."] : []),
+                ],
+                ["play early tracks by " + artist + "."],
+            ];
+            return pickPromptGroup("old|" + artist.toLowerCase(), groups) || p;
+        }
+
+        const artistOnly = p.match(/^play music by ([^.!?]+?)[.!?]*$/iu);
+        if (artistOnly) {
+            const artist = artistOnly[1].trim();
+            if (!artist || /\b(?:but|not|except|without|instead|only|with|from)\b/i.test(artist)) return p;
+            const singleArtist = !/\band\b|,|&/i.test(artist);
+            const groups = [
+                ["play music by " + artist + "."],
+                ["play tracks by " + artist + "."],
+                ...(singleArtist ? [["play " + artist + "."]] : []),
+            ];
+            return pickPromptGroup("artist|" + artist.toLowerCase(), groups) || p;
+        }
+
+        return p;
+    }
+
     async function buildPromptAndMeta(raw, tr, info, opts) {
         if (opts && opts.alreadyEnglish) {
             return { prompt: raw, srcLang: "en", translated: null };
@@ -1232,10 +1939,17 @@
         const srcLang = displaySourceLang(raw, detectedRaw);
         const trText = tr && tr.text ? String(tr.text).trim() : "";
 
+        if (info && info.albumRequest && !info.requestedAlbum) {
+            if (!tr) throw makeUserError("errTranslate");
+            const prompt = detectedRaw === "en" ? raw : trText || raw;
+            const same = normalizeText(prompt) === normalizeText(raw);
+            return { prompt, srcLang, translated: srcLang !== "en" && !same ? prompt : null };
+        }
+
         if (!info || !info.hasEntities) {
             if (!tr) throw makeUserError("errTranslate");
-            if (detectedRaw === "en") return { prompt: raw, srcLang, translated: null };
-            const prompt = trText || raw;
+            if (detectedRaw === "en") return { prompt: varyDjPrompt(raw), srcLang, translated: null };
+            const prompt = varyDjPrompt(trText || raw);
             const same = normalizeText(prompt) === normalizeText(raw);
             return { prompt, srcLang, translated: same ? null : prompt };
         }
@@ -1278,6 +1992,7 @@
             }
         }
         if (!prompt) prompt = trText || raw;
+        prompt = varyDjPrompt(prompt);
         const same = normalizeText(prompt) === normalizeText(raw);
         return { prompt, srcLang, translated: srcLang !== "en" && !same ? prompt : null };
     }
@@ -1450,6 +2165,7 @@
             ctxNarr: narrationFromContext(s.context),
             segment: itemMeta.segment || ctxMeta.segment || "",
             requestedUri: itemMeta.requested_uri || "",
+            requestId: itemMeta.idj_request_id || "",
         };
     }
 
@@ -1550,8 +2266,10 @@
             const newNarr = narr && narr !== baseNarr ? narr : "";
             const itemChanged = !!uri && uri !== baseline.itemUri;
             const segmentJumped = !!seg && seg !== baseline.segment;
+            const curRequestId = meta.idj_request_id || "";
+            const requestChanged = !!curRequestId && curRequestId !== (baseline.requestId || "");
 
-            if (promptReady && (itemChanged || newNarr || (segmentJumped && !baseline.segment))) {
+            if (promptReady && (itemChanged || newNarr || requestChanged || (segmentJumped && !baseline.segment))) {
                 let narration = newNarr;
                 if (!narration && interimNarration) narration = interimNarration;
                 if (!narration && ctxNarr && ctxNarr !== baseline.ctxNarr) narration = ctxNarr;
@@ -1559,6 +2277,86 @@
             }
         }
         return { applied: false, narration: "", track: null };
+    }
+
+    function exactTracksSummary(tracks) {
+        const parts = (tracks || []).map((tr) => {
+            const title = '"' + String((tr && tr.name) || "") + '"';
+            const artist = (tr && tr.artistNames && tr.artistNames[0]) || (tr && tr.artists && tr.artists[0] && tr.artists[0].name) || "";
+            return artist ? title + " by " + artist : title;
+        });
+        return "Play " + parts.join(", ") + ".";
+    }
+
+    async function playTrackList(tracks) {
+        const P = getPlatform();
+        if (!P || !P.PlayerAPI || typeof P.PlayerAPI.play !== "function") throw new Error("no player");
+        if (!Array.isArray(tracks) || !tracks.length) throw new Error("no tracks");
+
+        const clearUserQueue = async () => {
+            try {
+                if (typeof P.PlayerAPI.clearQueue === "function") await P.PlayerAPI.clearQueue();
+            } catch (e) {
+                // clearing is best-effort; playback should still start
+            }
+        };
+
+        await clearUserQueue();
+        await P.PlayerAPI.play({ uri: tracks[0].uri }, { featureIdentifier: "djai_chat" }, {});
+        const rest = tracks
+            .slice(1)
+            .filter((tr) => tr && tr.uri)
+            .map((tr) => ({ uri: tr.uri, uid: null }));
+        if (!rest.length) return;
+
+        const settleStart = Date.now();
+        while (Date.now() - settleStart < 2500) {
+            const s = getPlayerState();
+            if (s && s.item && s.item.uri === tracks[0].uri) break;
+            await sleep(100);
+        }
+        await sleep(200);
+
+        const wanted = new Set(rest.map((r) => r.uri));
+        for (let attempt = 0; attempt < 3; attempt++) {
+            await clearUserQueue();
+            try {
+                await P.PlayerAPI.addToQueue(rest);
+            } catch (e) {
+                if (attempt === 2) throw e;
+            }
+            await sleep(260);
+            let queuedUris = new Set();
+            try {
+                const q = await P.PlayerAPI.getQueue();
+                const queued = (q && q.queued) || [];
+                queuedUris = new Set(
+                    queued.map((x) => (x && ((x.contextTrack && x.contextTrack.uri) || (x.track && x.track.uri) || x.uri)) || "")
+                );
+            } catch (e) {
+                break;
+            }
+            if ([...wanted].every((uri) => queuedUris.has(uri))) break;
+            await sleep(250);
+        }
+    }
+
+    async function playAlbum(album) {
+        const P = getPlatform();
+        if (!P || !P.PlayerAPI || typeof P.PlayerAPI.play !== "function") throw new Error("no player");
+        if (!album || !album.uri || album.uri.indexOf("spotify:album:") !== 0) throw new Error("no album");
+        try {
+            if (typeof P.PlayerAPI.clearQueue === "function") await P.PlayerAPI.clearQueue();
+        } catch (e) {
+            // clearing is best-effort; playback should still start
+        }
+        await P.PlayerAPI.play({ uri: album.uri }, { featureIdentifier: "djai_chat" }, {});
+        const settleStart = Date.now();
+        while (Date.now() - settleStart < 2500) {
+            const s = getPlayerState();
+            if (s && s.context && s.context.uri === album.uri && s.item && s.item.type === "track") break;
+            await sleep(100);
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -1752,8 +2550,21 @@
                     return copy;
                 }
                 copy.text = copy.text ? String(copy.text) : "";
-                delete copy.direct;
-                delete copy.tracks;
+                if (copy.direct && Array.isArray(copy.tracks)) {
+                    copy.album = !!copy.album;
+                    copy.tracks = copy.tracks
+                        .filter((tr) => tr && typeof tr === "object")
+                        .slice(0, 30)
+                        .map((tr) => ({
+                            name: String(tr.name || ""),
+                            artist: tr.artist ? String(tr.artist) : "",
+                            album: !!tr.album,
+                        }));
+                } else {
+                    delete copy.direct;
+                    delete copy.album;
+                    delete copy.tracks;
+                }
                 delete copy.artists;
                 if (copy.status === "pending") {
                     copy.status = "error";
@@ -2153,6 +2964,46 @@
 .djai-track-ico { display: inline-flex; color: #19e68c; flex: 0 0 auto; }
 .djai-track-label { color: rgba(226, 244, 237, 0.6); }
 .djai-track-name { color: #f4fffa; font-weight: 700; }
+.djai-bubble-direct { max-width: 88%; }
+.djai-direct-intro { margin-bottom: 7px; color: #f0f5fa; font-weight: 600; }
+.djai-album-label {
+    display: inline-block;
+    margin-right: 6px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(25, 230, 140, 0.14);
+    border: 1px solid rgba(25, 230, 140, 0.3);
+    color: #19e68c;
+    font-size: 9.5px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    vertical-align: 1px;
+}
+.djai-tracklist { display: flex; flex-direction: column; gap: 4px; }
+.djai-trackitem {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 4px 8px 4px 6px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.055);
+    font-size: 11.5px;
+    line-height: 1.32;
+    white-space: normal;
+}
+.djai-tracknum {
+    flex: 0 0 16px;
+    text-align: right;
+    color: rgba(25, 230, 140, 0.88);
+    font-size: 10.5px;
+    font-weight: 800;
+    padding-top: 1px;
+}
+.djai-trackbody { min-width: 0; overflow-wrap: anywhere; }
+.djai-tracktitle { color: #f4fffa; font-weight: 700; }
+.djai-trackartist { color: rgba(232, 241, 250, 0.58); }
 .djai-suggest { padding: 8px 12px 0 12px; flex: 0 0 auto; }
 .djai-suggest-head {
     display: flex;
@@ -2527,7 +3378,7 @@
         let body = "";
         let extraClass = "";
         if (m.status === "pending") {
-            const stageMap = { translate: "stageTranslate", startdj: "stageStartDj", apply: "stageApply", send: "stageSend" };
+            const stageMap = { translate: "stageTranslate", startdj: "stageStartDj", play: "stagePlay", apply: "stageApply", send: "stageSend" };
             const stageKey = stageMap[m.stage] || "stageSend";
             body =
                 '<div class="djai-pending" role="status"><span class="djai-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>' +
@@ -2542,6 +3393,38 @@
                 "</span><span>" +
                 esc(t(key)) +
                 "</span></div>";
+        } else if (m.direct && Array.isArray(m.tracks) && m.tracks.length) {
+            extraClass = " djai-bubble-direct";
+            body += '<div class="djai-direct-intro">' + esc(t("directIntro")) + "</div>";
+            body +=
+                '<div class="djai-tracklist">' +
+                m.tracks
+                    .map((tr, idx) => {
+                        const name = esc(String((tr && tr.name) || ""));
+                        const artist = tr && tr.artist ? '<span class="djai-trackartist"> — ' + esc(String(tr.artist)) + "</span>" : "";
+                        if (tr && tr.album) {
+                            return (
+                                '<div class="djai-trackitem"><span class="djai-trackbody"><span class="djai-album-label">' +
+                                esc(t("albumLabel")) +
+                                '</span><span class="djai-tracktitle">' +
+                                name +
+                                "</span>" +
+                                artist +
+                                "</span></div>"
+                            );
+                        }
+                        return (
+                            '<div class="djai-trackitem"><span class="djai-tracknum">' +
+                            (idx + 1) +
+                            '.</span><span class="djai-trackbody"><span class="djai-tracktitle">' +
+                            name +
+                            "</span>" +
+                            artist +
+                            "</span></div>"
+                        );
+                    })
+                    .join("") +
+                "</div>";
         } else {
             const text = m.text ? String(m.text) : "";
             if (text) {
@@ -2946,6 +3829,91 @@
                 }
             }
             const tr = await translationPromise;
+
+            // 1a-album) Explicit album requests start the album context directly so
+            //           tracks play in the album's own order.
+            const directAlbum = entityInfo && entityInfo.requestedAlbum ? entityInfo.requestedAlbum : null;
+            if (directAlbum && directAlbum.uri) {
+                const detectedRaw = String((tr && tr.src) || guessSourceLang(raw) || "auto").toLowerCase();
+                const srcLang = displaySourceLang(raw, detectedRaw);
+                const summary = exactAlbumSummary(directAlbum);
+                const same = normalizeText(summary) === normalizeText(raw);
+                if (srcLang !== "en" && !same) {
+                    userMsg.srcLang = srcLang;
+                    userMsg.translated = summary;
+                    saveMessages();
+                    renderMessages(true);
+                }
+                setPendingStage(pending, "play");
+                try {
+                    await playAlbum(directAlbum);
+                } catch (e) {
+                    throw makeUserError("errPlay");
+                }
+                pending.status = "done";
+                pending.stage = null;
+                pending.direct = true;
+                pending.album = true;
+                pending.tracks = [
+                    {
+                        name: directAlbum.name,
+                        artist: albumArtistText(directAlbum),
+                        album: true,
+                    },
+                ];
+                pending.text = "";
+                pending.track = null;
+                pending.generic = "direct";
+                pending.ts = Date.now();
+                saveMessages();
+                renderMessages(true);
+                renderHeader();
+                return;
+            }
+
+            // 1a) Explicit named tracks: resolve them in the catalog and start them in
+            //     the requested order. DJ stays in charge of artists, eras, moods,
+            //     deep cuts and "N tracks starting with X" requests.
+            const namedTracks = entityInfo && Array.isArray(entityInfo.requestedTracks) ? entityInfo.requestedTracks : [];
+            const requestedCount = entityInfo && entityInfo.parsed && entityInfo.parsed.count ? entityInfo.parsed.count : 0;
+            const directTracks =
+                namedTracks.length && !(requestedCount && namedTracks.length < requestedCount)
+                    ? namedTracks.slice(0, requestedCount || namedTracks.length)
+                    : [];
+            if (directTracks.length) {
+                const detectedRaw = String((tr && tr.src) || guessSourceLang(raw) || "auto").toLowerCase();
+                const srcLang = displaySourceLang(raw, detectedRaw);
+                const summary = exactTracksSummary(directTracks);
+                const same = normalizeText(summary) === normalizeText(raw);
+                if (srcLang !== "en" && !same) {
+                    userMsg.srcLang = srcLang;
+                    userMsg.translated = summary;
+                    saveMessages();
+                    renderMessages(true);
+                }
+                setPendingStage(pending, "play");
+                try {
+                    await playTrackList(directTracks);
+                } catch (e) {
+                    throw makeUserError("errPlay");
+                }
+                pending.status = "done";
+                pending.stage = null;
+                pending.direct = true;
+                pending.tracks = directTracks.map((t) => ({
+                    name: t.name,
+                    artist: (t.artistNames || []).join(", "),
+                }));
+                pending.text = "";
+                pending.track = null;
+                pending.generic = "direct";
+                pending.ts = Date.now();
+                saveMessages();
+                renderMessages(true);
+                renderHeader();
+                return;
+            }
+
             const built = await buildPromptAndMeta(raw, tr, entityInfo, opts);
             const prompt = built.prompt;
             if (built.translated) {
