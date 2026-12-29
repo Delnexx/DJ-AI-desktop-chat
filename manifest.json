@@ -1,7 +1,7 @@
 [
   {
     "name": "DJ Desktop Chat",
-    "description": "Phone-style text chat with Spotify's AI DJ: request artists, eras, moods, deep cuts, track counts or a starting track in any language.",
+    "description": "Phone-style chat with Spotify's AI DJ in a dark-glass UI: any-language text and voice requests, album-art now-playing cards, one-tap automatic next picks, collapsible suggestions, official DJ voices and Russian narration text.",
     "preview": "preview.png",
     "main": "dj-ai-chat.js",
     "readme": "README.md",
@@ -11,6 +11,6 @@
         "url": "https://github.com/Delnexx"
       }
     ],
-    "tags": ["dj", "ai", "chat", "translation", "music", "requests"]
+    "tags": ["dj", "ai", "chat", "voice", "next-pick", "ui", "redesign", "music", "russian"]
   }
 ]
