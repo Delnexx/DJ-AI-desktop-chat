@@ -2,7 +2,7 @@
 
 An unofficial Spicetify extension that adds a phone-style **text chat with Spotify's AI DJ** to the desktop client. Type what you want to hear in any language — or say it with the microphone button — an artist, old tracks, deep cuts, a mood, a genre, how many tracks, or which track should go first — and DJ picks the music and talks back, just like DJ requests on mobile. Not sure what to ask or don't like the current mix? Tap the playbar DJ icon again while the chat is open and DJ automatically picks a different set of tracks.
 
-![DJ Desktop Chat preview](preview.png)
+![DJ Desktop Chat preview](preview.png?v=1.2.0)
 
 > **Unofficial project.** Not affiliated with, endorsed by, or sponsored by Spotify. Requires Spotify Premium with AI DJ available for your account and market.
 
@@ -14,8 +14,8 @@ An unofficial Spicetify extension that adds a phone-style **text chat with Spoti
 - **Two-step DJ icon: chat first, then "surprise me"** — the first click on the playbar DJ icon always opens the chat so you can type a request. Clicking the icon again while the chat is open skips typing and asks DJ for another automatic pick (the same native DJ "jump" signal / jump-track path Spotify's own button uses, with an automatic English prompt as fallback). If DJ isn't on air yet, the green play button in the chat header (or the same icon, when present) starts the session with a fresh pick. An in-panel labeled "next pick" pill and a dynamic icon tooltip make the action discoverable, while a short grace period after opening prevents an accidental double-click from skipping the mix.
 - **Native DJ requests** — requests are sent through the player's own `prompt` signal (`PlayerAPI.sendSignal("prompt", Base64(PromptSignalPayload))`), the same path the current mobile app uses. If DJ isn't on air yet, it is started atomically with the prompt attached through the native `rawSignal` play call.
 - **Requests go to DJ AI** — every request is translated as a whole and handed to DJ AI, which picks tracks, era, mood, count, deep cuts and starting song. There is no token splitting or per-word entity guessing, so descriptive phrases in any language reach DJ instead of being hijacked by loosely matching song titles.
-- **Explicit albums play directly** — asking for an album by keyword with its full title, with or without an artist (`play album "…" by …`), resolves that whole title in the Spotify catalog and starts it as an album context, keeping the album's own track order. Uncertain, descriptive or "albums like …" requests stay with DJ AI.
-- **Quoted song titles play exactly** — when one or more song titles are explicitly quoted (`play "Umbrella" by Rihanna`), each quoted title is resolved against the Spotify catalog and started in order. Unquoted wording, soundtracks, "something like …" and "N tracks starting with …" requests go to DJ AI.
+- **Explicit albums play directly** — asking for an album by keyword with its full title, with or without an artist (`play album "Born to Run" by Bruce Springsteen`), resolves that whole title in the Spotify catalog and starts it as an album context, keeping the album's own track order. Uncertain, descriptive or "albums like …" requests stay with DJ AI.
+- **Quoted song titles play exactly** — when one or more song titles are explicitly quoted (`play "Born in the U.S.A." by Bruce Springsteen`), each quoted title is resolved against the Spotify catalog and started in order. Unquoted wording, soundtracks, "something like …" and "N tracks starting with …" requests go to DJ AI.
 - **Repeated requests stay fresh** — equivalent phrasings are rotated between requests (for example, different ways to ask for an artist's older tracks or an artist mix), so DJ does not answer the same prompt with the same opening track every time.
 - **Any language → English** — the request is translated to English (Google Translate, MyMemory fallback) and sent to Spotify DJ; if translation is unavailable, the raw request is used as a fallback.
 - **Voice input** — click the microphone button in the composer, say your request in English or another European language, and the recognized text is inserted into the input field for review before sending. Transcription uses the free public k2-fsa sherpa-onnx demo on Hugging Face (no API key or account, recordings capped at 35 seconds). See [Voice input setup](#voice-input-setup).
@@ -103,11 +103,11 @@ Spotify's embedded browser (CEF) does not answer Chromium's microphone-permissio
 2. Type a request in any language. Requests are translated as a whole to English and handed to DJ AI; only explicitly quoted titles and explicit album requests are started directly:
    - `play some old Metallica tracks` → DJ picks older tracks and answers with commentary.
    - `play old Metallica tracks, but not the most popular ones` → DJ plays lesser-known tracks.
-   - `play music by Rihanna and The Weeknd` → DJ mixes both artists.
-   - `play 10 tracks by Rihanna, starting with "Umbrella"` → DJ starts with that track and continues the set.
-   - `play calm jazz for the evening` → DJ picks calm jazz.
-   - `play "Umbrella" by Rihanna` → the quoted song is resolved and started directly.
-   - `play album "…" by …` → the named album is started directly as an album context.
+   - `play music by Bruce Springsteen and Tom Petty` → DJ mixes both American rock artists.
+   - `play 10 tracks by Bruce Springsteen, starting with "Born in the U.S.A."` → DJ starts with that track and continues the set.
+   - `play calm jazz by Miles Davis for the evening` → DJ picks calm jazz.
+   - `play "Born in the U.S.A." by Bruce Springsteen` → the quoted song is resolved and started directly.
+   - `play album "Born to Run" by Bruce Springsteen` → the named album is started directly as an album context.
 3. Or use voice input: click the microphone button next to Send and say the request (Russian, English or another European language). Click the mic again to stop — or press `Enter` in the input to finish dictation. The composer shows **Transcribing speech…** for a moment; the recognized text is then appended to the input field (up to the 500-character limit) for you to review, edit and send. Click the mic again while transcribing, or press `Esc`, to cancel and discard the recording. The Send button stays disabled until dictation finishes or is cancelled, so a transcript can't be cut off by an accidental send. Recording stops automatically at 35 seconds; clips that are too short, silent or only background noise are rejected locally without uploading.
 4. Wait a few seconds: DJ switches the playback segment, the chat shows DJ's commentary and the current track.
 5. Don't like the pick or don't know what to ask? Click the **playbar DJ icon again** while the chat is open (or the labeled skip-style "New mix" pill in the chat header): DJ automatically picks different tracks without any typing. Each further click asks for another pick; the chat logs the pending state and the new narration/track with an "Auto pick" badge. If DJ isn't on air yet, the green "Start DJ" pill in the chat header (or the same icon, when present) starts the DJ session and reports its first pick.
